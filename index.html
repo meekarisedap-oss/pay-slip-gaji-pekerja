@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payslip Generator | D Joi N Famili Enterprise</title>
+    <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- html2canvas for High-Res PNG Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <!-- JSZip for Batch Download when managing multiple staff -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        navy: {
+                            800: '#1e3a8a',
+                            900: '#172554',
+                            950: '#0f172a',
+                        },
+                        gold: {
+                            400: '#fbbf24',
+                            500: '#d4a84b',
+                            600: '#b48a34',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Print Styles: Isolate ONLY the payslip when printing */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #payslip, #payslip * {
+                visibility: visible;
+            }
+            #payslip {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 100%;
+                max-width: 100%;
+                border: none !important;
+                box-shadow: none !important;
+                padding: 15mm !important;
+                margin: 0 !important;
+            }
+            @page {
+                size: A4 portrait;
+                margin: 0;
+            }
+        }
+
+        /* Custom scrollbar for preview container */
+        .preview-scroll::-webkit-scrollbar {
+            height: 6px;
+        }
+        .preview-scroll::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        .preview-scroll::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans antialiased min-h-screen p-3 sm:p-6">
+
+    <!-- Toast Notification Container (Replaces alert()) -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Custom Reset Confirmation Modal (Replaces confirm()) -->
+    <div id="resetModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 transform transition-all">
+            <div class="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center text-xl mb-4">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 mb-1">Set Semula Borang?</h3>
+            <p class="text-sm text-slate-600 mb-6">Semua maklumat pekerja dan angka gaji yang diisi akan dipadamkan.</p>
+            <div class="flex gap-3">
+                <button type="button" onclick="closeResetModal()" class="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition">
+                    Batal
+                </button>
+                <button type="button" onclick="confirmReset()" class="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm transition">
+                    Ya, Set Semula
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="max-w-7xl mx-auto">
+
+        <!-- HEADER -->
+        <header class="bg-gradient-to-r from-navy-900 to-navy-800 text-white p-5 sm:p-7 rounded-2xl shadow-lg mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border border-navy-800">
+            <div class="flex items-center gap-4">
+                <div id="headerLogoBox" class="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-slate-950/60 border-2 border-gold-500 flex items-center justify-center text-gold-400 text-xl sm:text-2xl font-extrabold tracking-wider shrink-0 shadow-inner overflow-hidden">
+                    <span id="headerLogoText">DJF</span>
+                    <img id="headerLogoImg" src="" alt="Logo Syarikat" class="hidden w-full h-full object-contain bg-white p-1">
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight">PAYSLIP GENERATOR</h1>
+                        <span class="text-[10px] font-bold uppercase tracking-wider bg-gold-500/20 text-gold-400 border border-gold-500/40 px-2.5 py-0.5 rounded-full">Multi-Staf Pro</span>
+                    </div>
+                    <p id="headerCompanyName" class="text-slate-200 text-xs sm:text-sm font-medium mt-0.5">D JOI N FAMILI ENTERPRISE</p>
+                    <p class="text-slate-400 text-xs">Sistem Pengurusan & Penjanaan Penyata Gaji Pukal</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 self-end sm:self-center">
+                <button type="button" onclick="fillSampleData()" class="text-xs bg-white/10 hover:bg-white/20 text-slate-200 border border-white/15 py-2 px-3.5 rounded-xl font-medium transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-wand-magic-sparkles text-gold-400"></i> Contoh Data
+                </button>
+            </div>
+        </header>
+
+        <!-- MULTI-STAFF DIRECTORY BAR -->
+        <section class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/80 mb-6">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-100">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-lg bg-navy-900 text-gold-400 flex items-center justify-center text-sm">
+                        <i class="fa-solid fa-users"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-bold text-navy-900">Senarai Pekerja Tersimpan (<span id="staffCount">0</span>)</h2>
+                        <p class="text-[11px] text-slate-500">Simpan profil setiap staf untuk bertukar dengan pantas atau muat turun semua sekaligus.</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="staffDropdown" onchange="if(this.value) selectStaff(this.value)" class="text-xs font-semibold bg-slate-50 border border-slate-300 text-slate-700 py-2 px-3 rounded-xl outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition max-w-[200px]">
+                        <option value="">-- Pilih Pekerja --</option>
+                    </select>
+                    <button type="button" onclick="saveCurrentToStaffList()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2 px-3.5 rounded-xl transition shadow-sm flex items-center gap-1.5">
+                        <i class="fa-solid fa-user-plus"></i> Simpan Ke Senarai
+                    </button>
+                    <button type="button" onclick="prepareNewStaff()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold py-2 px-3.5 rounded-xl transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i> Staf Baru
+                    </button>
+                    <button type="button" onclick="printStaffSummaryList()" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold py-2 px-3.5 rounded-xl transition shadow-sm flex items-center gap-1.5">
+                        <i class="fa-solid fa-print"></i> Cetak Senarai
+                    </button>
+                    <button type="button" id="btnDownloadAllZip" onclick="downloadAllPayslipsZip()" class="bg-navy-900 hover:bg-navy-800 text-gold-400 text-xs font-bold py-2 px-3.5 rounded-xl transition shadow-sm flex items-center gap-1.5">
+                        <i class="fa-solid fa-file-zipper"></i> Muat Turun Semua (ZIP)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Horizontal Scrollable Staff Pills -->
+            <div id="staffListContainer" class="flex items-center gap-2 overflow-x-auto pb-1">
+                <span class="text-xs text-slate-400 italic py-1">Tiada pekerja disimpan lagi. Isi maklumat di bawah dan klik "Simpan Ke Senarai".</span>
+            </div>
+        </section>
+
+        <!-- MAIN 2-COLUMN WORKSPACE -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- LEFT PANEL: INPUT FORM (5 Cols on LG) -->
+            <section class="lg:col-span-5 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-200/80">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
+                    <h2 class="text-base sm:text-lg font-bold text-navy-900 flex items-center gap-2">
+                        <i class="fa-solid fa-file-pen text-blue-600"></i> Maklumat Penyata Gaji
+                    </h2>
+                    <span id="saveStatus" class="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
+                        <i class="fa-solid fa-cloud-check"></i> Auto-simpan
+                    </span>
+                </div>
+
+                <form id="salaryForm" onsubmit="return false;">
+
+                    <!-- SECTION 1: MAKLUMAT PEKERJA -->
+                    <div class="mb-6">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-blue-700 mb-3 flex items-center gap-1.5">
+                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span> Maklumat Pekerja & Tempoh
+                        </h3>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div class="sm:col-span-2">
+                                <label for="companyName" class="block text-xs font-semibold text-slate-600 mb-1">Nama Syarikat</label>
+                                <input id="companyName" type="text" value="D JOI N FAMILI ENTERPRISE" placeholder="Contoh: D JOI N FAMILI ENTERPRISE" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="companyLogoText" class="block text-xs font-semibold text-slate-600 mb-1">Singkatan Logo (Jika tiada imej)</label>
+                                <input id="companyLogoText" type="text" value="DJF" maxlength="5" placeholder="Contoh: DJF" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition uppercase">
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Muat Naik Logo Syarikat</label>
+                                <div class="flex items-center gap-2">
+                                    <input type="file" id="companyLogoInput" accept="image/*" class="hidden" onchange="handleLogoUpload(event)">
+                                    <button type="button" onclick="document.getElementById('companyLogoInput').click()" class="flex-1 py-2.5 px-3 text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl transition flex items-center justify-center gap-1.5">
+                                        <i class="fa-solid fa-image"></i> Pilih Logo
+                                    </button>
+                                    <button type="button" id="btnRemoveLogo" onclick="removeCompanyLogo()" class="hidden py-2.5 px-3 text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-xl transition" title="Buang Logo">
+                                        <i class="fa-solid fa-trash-can"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="sm:col-span-2">
+                                <label for="employee" class="block text-xs font-semibold text-slate-600 mb-1">Nama Penuh Pekerja</label>
+                                <input id="employee" type="text" placeholder="Contoh: Ahmad bin Abdullah" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="ic" class="block text-xs font-semibold text-slate-600 mb-1">No. Kad Pengenalan</label>
+                                <input id="ic" type="text" placeholder="950101-10-5543" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="staffNo" class="block text-xs font-semibold text-slate-600 mb-1">No. Pekerja</label>
+                                <input id="staffNo" type="text" placeholder="DJF-001" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="position" class="block text-xs font-semibold text-slate-600 mb-1">Jawatan</label>
+                                <input id="position" type="text" placeholder="Penyelia Operasi" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="joinDate" class="block text-xs font-semibold text-slate-600 mb-1">Tarikh Mula Kerja</label>
+                                <input id="joinDate" type="date" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="month" class="block text-xs font-semibold text-slate-600 mb-1">Bulan Gaji</label>
+                                <select id="month" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                                    <option value="Januari">Januari</option>
+                                    <option value="Februari">Februari</option>
+                                    <option value="Mac">Mac</option>
+                                    <option value="April">April</option>
+                                    <option value="Mei">Mei</option>
+                                    <option value="Jun">Jun</option>
+                                    <option value="Julai">Julai</option>
+                                    <option value="Ogos">Ogos</option>
+                                    <option value="September">September</option>
+                                    <option value="Oktober">Oktober</option>
+                                    <option value="November" selected>November</option>
+                                    <option value="Disember">Disember</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="year" class="block text-xs font-semibold text-slate-600 mb-1">Tahun</label>
+                                <input id="year" type="number" value="2026" min="2000" max="2099" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SECTION 2: PENDAPATAN -->
+                    <div class="mb-6">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-3 flex items-center gap-1.5">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> Pendapatan (RM)
+                        </h3>
+
+                        <div class="grid grid-cols-2 gap-3.5">
+                            <div>
+                                <label for="basic" class="block text-xs font-semibold text-slate-600 mb-1">Gaji Pokok (RM)</label>
+                                <input id="basic" type="number" value="0" min="0" step="0.01" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="allowance" class="block text-xs font-semibold text-slate-600 mb-1">Elaun (RM)</label>
+                                <input id="allowance" type="number" value="0" min="0" step="0.01" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="ot" class="block text-xs font-semibold text-slate-600 mb-1">Bayaran OT (RM)</label>
+                                <input id="ot" type="number" value="0" min="0" step="0.01" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="bonus" class="block text-xs font-semibold text-slate-600 mb-1">Bonus / Komisen (RM)</label>
+                                <input id="bonus" type="number" value="0" min="0" step="0.01" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 outline-none transition">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SECTION 3: POTONGAN -->
+                    <div class="mb-6">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
+                                <span class="w-1.5 h-1.5 rounded-full bg-rose-600"></span> Potongan (RM)
+                            </h3>
+                            <button type="button" onclick="autoCalculateStatutory()" class="text-[11px] font-semibold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg transition flex items-center gap-1" title="Anggaran caruman pekerja (KWSP 11%, PERKESO ~0.5%, SIP ~0.2%)">
+                                <i class="fa-solid fa-calculator"></i> Anggar KWSP/SOCSO
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3.5">
+                            <div>
+                                <label for="epf" class="block text-xs font-semibold text-slate-600 mb-1">KWSP / EPF (RM)</label>
+                                <input id="epf" type="number" value="0" min="0" step="0.01" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-rose-500 focus:ring-2 focus:ring-rose-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="socso" class="block text-xs font-semibold text-slate-600 mb-1">PERKESO / SOCSO (RM)</label>
+                                <input id="socso" type="number" value="0" min="0" step="0.01" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-rose-500 focus:ring-2 focus:ring-rose-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="sip" class="block text-xs font-semibold text-slate-600 mb-1">SIP / EIS (RM)</label>
+                                <input id="sip" type="number" value="0" min="0" step="0.01" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-rose-500 focus:ring-2 focus:ring-rose-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="other" class="block text-xs font-semibold text-slate-600 mb-1">Potongan Lain (RM)</label>
+                                <input id="other" type="number" value="0" min="0" step="0.01" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-rose-500 focus:ring-2 focus:ring-rose-100 outline-none transition">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SECTION 4: MAKLUMAT TAMBAHAN -->
+                    <div class="mb-6">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600 mb-3 flex items-center gap-1.5">
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> Maklumat Tambahan
+                        </h3>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <label for="payDate" class="block text-xs font-semibold text-slate-600 mb-1">Tarikh Pembayaran</label>
+                                <input id="payDate" type="date" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+
+                            <div>
+                                <label for="payMethod" class="block text-xs font-semibold text-slate-600 mb-1">Kaedah Bayaran</label>
+                                <select id="payMethod" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                                    <option value="Pindahan Bank (Online Transfer)">Pindahan Bank</option>
+                                    <option value="Tunai (Cash)">Tunai (Cash)</option>
+                                    <option value="Cek (Cheque)">Cek (Cheque)</option>
+                                </select>
+                            </div>
+
+                            <div class="sm:col-span-2">
+                                <label for="notes" class="block text-xs font-semibold text-slate-600 mb-1">Catatan</label>
+                                <input id="notes" type="text" placeholder="Contoh: Gaji dikreditkan ke akaun Maybank" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- FORM ACTIONS -->
+                    <div class="flex flex-col sm:flex-row gap-3 pt-2 border-t border-slate-100">
+                        <button type="button" onclick="saveCurrentToStaffList()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-xs sm:text-sm transition shadow-sm flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-floppy-disk"></i> SIMPAN PROFIL STAF
+                        </button>
+                        <button type="button" onclick="openResetModal()" class="sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 px-5 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-eraser"></i> RESET
+                        </button>
+                    </div>
+
+                </form>
+            </section>
+
+            <!-- RIGHT PANEL: LIVE PAYSLIP PREVIEW (7 Cols on LG) -->
+            <section class="lg:col-span-7 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-200/80">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-5">
+                    <h2 class="text-base sm:text-lg font-bold text-navy-900 flex items-center gap-2">
+                        <i class="fa-solid fa-receipt text-gold-600"></i> Pratonton Penyata Gaji
+                    </h2>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="btnDownloadPng" onclick="downloadPNG()" class="bg-navy-900 hover:bg-navy-800 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition shadow-sm flex items-center gap-2">
+                            <i class="fa-solid fa-download text-gold-400"></i> MUAT TURUN PNG
+                        </button>
+                        <button type="button" onclick="window.print()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition shadow-sm flex items-center gap-2">
+                            <i class="fa-solid fa-print"></i> CETAK / PDF
+                        </button>
+                    </div>
+                </div>
+
+                <!-- PAYSLIP DOCUMENT CONTAINER -->
+                <div class="preview-scroll overflow-x-auto bg-slate-100/70 p-3 sm:p-5 rounded-xl border border-slate-200/60">
+                    
+                    <div id="payslip" class="bg-white w-full min-w-[540px] max-w-[720px] mx-auto border border-slate-300 shadow-md p-6 sm:p-8 text-slate-800">
+                        
+                        <!-- SLIP HEADER -->
+                        <div class="flex items-center justify-between gap-4 pb-5 border-b-[3px] border-gold-500">
+                            <div class="flex items-center gap-3.5">
+                                <div id="slipLogoBox" class="w-14 h-14 bg-gradient-to-br from-slate-800 to-slate-950 text-gold-400 border-2 border-gold-500 rounded-lg flex items-center justify-center text-lg font-extrabold tracking-wider shrink-0 overflow-hidden">
+                                    <span id="pLogoText">DJF</span>
+                                    <img id="pLogoImg" src="" alt="Logo Syarikat" class="hidden w-full h-full object-contain bg-white p-1">
+                                </div>
+                                <div>
+                                    <h2 id="pCompanyName" class="text-navy-900 font-extrabold text-base sm:text-lg tracking-tight leading-tight">D JOI N FAMILI ENTERPRISE</h2>
+                                    <p class="text-slate-500 text-[11px] font-medium mt-0.5">PENYATA GAJI RASMI PEKERJA</p>
+                                    <p class="text-slate-400 text-[10px]">Dokumen Rekod Pembayaran Gaji & Caruman</p>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <span class="inline-block bg-navy-900 text-gold-400 text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded">
+                                    SULIT / PRIVATE
+                                </span>
+                                <p class="text-[10px] text-slate-500 mt-1.5">Tarikh Bayar: <strong id="pPayDate" class="text-slate-700">-</strong></p>
+                            </div>
+                        </div>
+
+                        <!-- SLIP TITLE & PERIOD -->
+                        <div class="text-center py-4 bg-slate-50 my-4 rounded border border-slate-200/80">
+                            <h3 class="text-sm sm:text-base font-extrabold text-navy-900 tracking-widest uppercase">PAYSLIP / PENYATA GAJI</h3>
+                            <p id="pPeriod" class="text-xs font-bold text-blue-800 mt-1 tracking-wide">NOVEMBER 2026</p>
+                        </div>
+
+                        <!-- EMPLOYEE DETAILS GRID -->
+                        <div class="bg-navy-900 text-white text-[11px] font-bold uppercase tracking-wider px-3 py-2 rounded-t">
+                            Maklumat Pekerja
+                        </div>
+                        <div class="border border-t-0 border-slate-200 rounded-b mb-5 overflow-hidden">
+                            <table class="w-full text-xs border-collapse">
+                                <tbody>
+                                    <tr class="border-b border-slate-100">
+                                        <td class="py-2 px-3 text-slate-500 w-1/4 bg-slate-50/60">Nama Pekerja</td>
+                                        <td id="pEmployee" class="py-2 px-3 font-bold text-slate-900 w-1/4">-</td>
+                                        <td class="py-2 px-3 text-slate-500 w-1/4 bg-slate-50/60">No. Pekerja</td>
+                                        <td id="pStaff" class="py-2 px-3 font-bold text-slate-900 w-1/4">-</td>
+                                    </tr>
+                                    <tr class="border-b border-slate-100">
+                                        <td class="py-2 px-3 text-slate-500 bg-slate-50/60">No. Kad Pengenalan</td>
+                                        <td id="pIC" class="py-2 px-3 font-bold text-slate-900">-</td>
+                                        <td class="py-2 px-3 text-slate-500 bg-slate-50/60">Tarikh Mula Kerja</td>
+                                        <td id="pJoin" class="py-2 px-3 font-bold text-slate-900">-</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2 px-3 text-slate-500 bg-slate-50/60">Jawatan</td>
+                                        <td id="pPosition" class="py-2 px-3 font-bold text-slate-900">-</td>
+                                        <td class="py-2 px-3 text-slate-500 bg-slate-50/60">Kaedah Bayaran</td>
+                                        <td id="pPayMethod" class="py-2 px-3 font-bold text-slate-900">Pindahan Bank</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- EARNINGS & DEDUCTIONS SIDE-BY-SIDE TABLE -->
+                        <div class="grid grid-cols-2 gap-4 mb-5">
+                            <!-- PENDAPATAN -->
+                            <div>
+                                <div class="bg-navy-900 text-white text-[11px] font-bold uppercase tracking-wider px-3 py-2 rounded-t flex justify-between">
+                                    <span>Pendapatan</span>
+                                    <span>RM</span>
+                                </div>
+                                <table class="w-full text-xs border border-t-0 border-slate-200">
+                                    <tbody class="divide-y divide-slate-100">
+                                        <tr>
+                                            <td class="py-2 px-3 text-slate-700">Gaji Pokok</td>
+                                            <td id="pBasic" class="py-2 px-3 text-right font-medium">0.00</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-2 px-3 text-slate-700">Elaun</td>
+                                            <td id="pAllowance" class="py-2 px-3 text-right font-medium">0.00</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-2 px-3 text-slate-700">Bayaran OT</td>
+                                            <td id="pOT" class="py-2 px-3 text-right font-medium">0.00</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-2 px-3 text-slate-700">Bonus / Komisen</td>
+                                            <td id="pBonus" class="py-2 px-3 text-right font-medium">0.00</td>
+                                        </tr>
+                                        <tr class="bg-slate-100 font-bold text-navy-900">
+                                            <td class="py-2.5 px-3">JUMLAH PENDAPATAN</td>
+                                            <td id="pGross" class="py-2.5 px-3 text-right">0.00</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- POTONGAN -->
+                            <div>
+                                <div class="bg-navy-900 text-white text-[11px] font-bold uppercase tracking-wider px-3 py-2 rounded-t flex justify-between">
+                                    <span>Potongan</span>
+                                    <span>RM</span>
+                                </div>
+                                <table class="w-full text-xs border border-t-0 border-slate-200">
+                                    <tbody class="divide-y divide-slate-100">
+                                        <tr>
+                                            <td class="py-2 px-3 text-slate-700">KWSP (EPF)</td>
+                                            <td id="pEPF" class="py-2 px-3 text-right font-medium">0.00</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-2 px-3 text-slate-700">PERKESO (SOCSO)</td>
+                                            <td id="pSocso" class="py-2 px-3 text-right font-medium">0.00</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-2 px-3 text-slate-700">SIP (EIS)</td>
+                                            <td id="pSIP" class="py-2 px-3 text-right font-medium">0.00</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-2 px-3 text-slate-700">Potongan Lain</td>
+                                            <td id="pOther" class="py-2 px-3 text-right font-medium">0.00</td>
+                                        </tr>
+                                        <tr class="bg-slate-100 font-bold text-rose-800">
+                                            <td class="py-2.5 px-3">JUMLAH POTONGAN</td>
+                                            <td id="pDeduction" class="py-2.5 px-3 text-right">0.00</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- NET PAY HIGHLIGHT BOX -->
+                        <div class="bg-navy-900 text-white p-4 sm:p-5 rounded-lg flex items-center justify-between border-l-4 border-gold-500 shadow-sm">
+                            <div>
+                                <div class="text-xs font-bold tracking-wider text-slate-200 uppercase">Gaji Bersih Diterima</div>
+                                <div class="text-[10px] text-slate-400 tracking-widest mt-0.5">NET SALARY PAYABLE</div>
+                            </div>
+                            <div id="pNet" class="text-xl sm:text-2xl font-extrabold text-gold-400 tracking-tight">
+                                RM 0.00
+                            </div>
+                        </div>
+
+                        <!-- NOTES -->
+                        <div class="mt-5 p-3 bg-slate-50 border-l-[3px] border-gold-500 rounded-r text-[11px] text-slate-600 leading-relaxed">
+                            <strong class="text-slate-800">Catatan:</strong> <span id="pNotes">Tiada catatan.</span>
+                            <p class="text-[10px] text-slate-400 mt-1">Penyata ini dijana secara digital oleh sistem pengurusan gaji <span id="pCompanyNote">D Joi N Famili Enterprise</span>.</p>
+                        </div>
+
+                        <!-- SIGNATURES -->
+                        <div class="grid grid-cols-2 gap-10 mt-10 pt-2 text-center">
+                            <div>
+                                <!-- Ruangan Tandatangan Pekerja (Boleh lukis dengan tetikus / sentuhan) -->
+                                <div class="relative h-20 flex items-end justify-center group">
+                                    <canvas id="employeeSignCanvas" width="220" height="75" class="w-full h-full cursor-crosshair touch-none rounded border border-dashed border-transparent hover:border-slate-300 transition"></canvas>
+                                    <button type="button" onclick="clearEmployeeSignature()" data-html2canvas-ignore="true" title="Padam Tandatangan" class="print:hidden absolute top-0 right-0 text-[9px] bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-600 px-1.5 py-0.5 rounded opacity-0 group-hover:opacity-100 transition">
+                                        <i class="fa-solid fa-eraser"></i> Padam
+                                    </button>
+                                </div>
+                                <div class="border-t border-slate-400 pt-1.5 text-[11px] font-semibold text-slate-600">
+                                    Tandatangan Pekerja
+                                </div>
+                                <div class="text-[9px] text-slate-400 mt-0.5">Tarikh: ______________________</div>
+                            </div>
+                            <div>
+                                <!-- Ruangan Cop Syarikat & Tandatangan Majikan -->
+                                <div class="relative h-20 flex items-end justify-center gap-2 group">
+                                    <input type="file" id="companyStampInput" accept="image/*" class="hidden" onchange="handleStampUpload(event, 'companyStampImg')">
+                                    <input type="file" id="employerSignInput" accept="image/*" class="hidden" onchange="handleStampUpload(event, 'employerSignImg')">
+
+                                    <img id="companyStampImg" src="" alt="Cop Syarikat" class="hidden max-h-20 max-w-[95px] object-contain pointer-events-none">
+                                    <img id="employerSignImg" src="" alt="Tandatangan Majikan" class="hidden max-h-16 max-w-[110px] object-contain pointer-events-none">
+
+                                    <div id="employerControls" data-html2canvas-ignore="true" class="print:hidden absolute inset-x-0 bottom-1 flex items-center justify-center gap-1 opacity-100 group-hover:opacity-100 transition">
+                                        <button type="button" onclick="document.getElementById('companyStampInput').click()" class="text-[9px] bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 px-2 py-1 rounded shadow-sm flex items-center gap-1">
+                                            <i class="fa-solid fa-stamp"></i> Cop
+                                        </button>
+                                        <button type="button" onclick="document.getElementById('employerSignInput').click()" class="text-[9px] bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 px-2 py-1 rounded shadow-sm flex items-center gap-1">
+                                            <i class="fa-solid fa-signature"></i> T.T Majikan
+                                        </button>
+                                        <button type="button" id="btnClearEmployer" onclick="clearEmployerAssets()" class="hidden text-[9px] bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 px-1.5 py-1 rounded shadow-sm" title="Buang Cop & Tandatangan">
+                                            <i class="fa-solid fa-trash-can"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="border-t border-slate-400 pt-1.5 text-[11px] font-semibold text-slate-600">
+                                    Pengesahan Majikan / Cop Rasmi
+                                </div>
+                                <div id="pCompanySign" class="text-[9px] text-slate-400 mt-0.5">D Joi N Famili Enterprise</div>
+                            </div>
+                        </div>
+
+                        <!-- FOOTER -->
+                        <div class="mt-7 pt-3 border-t border-slate-200 text-center text-[10px] text-slate-400 tracking-wide">
+                            <span id="pCompanyFooter">D JOI N FAMILI ENTERPRISE</span> • PENYATA GAJI SULIT • DOKUMEN JANAAN KOMPUTER
+                        </div>
+                        </div>
+
+                        <!-- FOOTER -->
+                        <div class="mt-7 pt-3 border-t border-slate-200 text-center text-[10px] text-slate-400 tracking-wide">
+                            D JOI N FAMILI ENTERPRISE • PENYATA GAJI SULIT • DOKUMEN JANAAN KOMPUTER
+                        </div>
+
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </div>
+
+    <script>
+        // List of all form input IDs for state persistence and event binding
+        const fields = [
+            "companyName", "companyLogoText", "employee", "ic", "position", "staffNo", "joinDate",
+            "month", "year", "basic", "allowance", "ot", "bonus",
+            "epf", "socso", "sip", "other", "payDate", "payMethod", "notes"
+        ];
+
+        // Multi-staff state
+        let staffList = [];
+        let activeStaffId = null;
+
+        // Format number to Malaysian Ringgit decimal string
+        function formatMoney(val) {
+            return Number(val || 0).toLocaleString("en-MY", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        // Format YYYY-MM-DD date string to DD/MM/YYYY
+        function formatDateMY(dateStr) {
+            if (!dateStr) return "-";
+            const parts = dateStr.split("-");
+            if (parts.length !== 3) return dateStr;
+            return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        }
+
+        // Helper to get input value
+        function getVal(id) {
+            const el = document.getElementById(id);
+            return el ? el.value : "";
+        }
+
+        // Helper to get positive numeric amount
+        function getAmount(id) {
+            return Math.max(0, Number(getVal(id)) || 0);
+        }
+
+        // Helper to update preview text safely
+        function setText(id, text) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        }
+
+        // Custom Toast Notification (replaces browser alert)
+        function showToast(message, type = "info") {
+            const container = document.getElementById("toastContainer");
+            const toast = document.createElement("div");
+
+            const styles = {
+                success: "bg-emerald-900 text-white border-emerald-700",
+                error: "bg-rose-900 text-white border-rose-700",
+                info: "bg-navy-900 text-white border-navy-700"
+            };
+
+            const icons = {
+                success: "fa-circle-check text-emerald-400",
+                error: "fa-circle-exclamation text-rose-400",
+                info: "fa-circle-info text-gold-400"
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${message}</span>`;
+
+            container.appendChild(toast);
+
+            // Animate in
+            requestAnimationFrame(() => {
+                toast.classList.remove("translate-y-2", "opacity-0");
+            });
+
+            // Auto dismiss after 3.2s
+            setTimeout(() => {
+                toast.classList.add("opacity-0", "translate-y-2");
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // Main function to compute totals and update the live payslip preview
+        function generateSlip(notify = false) {
+            const basic = getAmount("basic");
+            const allowance = getAmount("allowance");
+            const ot = getAmount("ot");
+            const bonus = getAmount("bonus");
+
+            const epf = getAmount("epf");
+            const socso = getAmount("socso");
+            const sip = getAmount("sip");
+            const other = getAmount("other");
+
+            const gross = basic + allowance + ot + bonus;
+            const deduction = epf + socso + sip + other;
+            const net = gross - deduction;
+
+            // Update Employee & Period Info
+            const company = getVal("companyName").trim() || "D JOI N FAMILI ENTERPRISE";
+            setText("headerCompanyName", company.toUpperCase());
+            setText("pCompanyName", company.toUpperCase());
+            setText("pCompanyNote", company);
+            setText("pCompanySign", company);
+            setText("pCompanyFooter", company.toUpperCase());
+
+            const logoText = (getVal("companyLogoText").trim() || "DJF").toUpperCase();
+            setText("headerLogoText", logoText);
+            setText("pLogoText", logoText);
+
+            setText("pEmployee", getVal("employee").trim() || "-");
+            setText("pIC", getVal("ic").trim() || "-");
+            setText("pStaff", getVal("staffNo").trim() || "-");
+            setText("pPosition", getVal("position").trim() || "-");
+            setText("pJoin", formatDateMY(getVal("joinDate")));
+            setText("pPayDate", formatDateMY(getVal("payDate")));
+            setText("pPayMethod", getVal("payMethod") || "Pindahan Bank");
+
+            const month = (getVal("month") || "NOVEMBER").toUpperCase();
+            const year = getVal("year") || "2026";
+            setText("pPeriod", `${month} ${year}`);
+
+            // Update Earnings
+            setText("pBasic", formatMoney(basic));
+            setText("pAllowance", formatMoney(allowance));
+            setText("pOT", formatMoney(ot));
+            setText("pBonus", formatMoney(bonus));
+            setText("pGross", formatMoney(gross));
+
+            // Update Deductions
+            setText("pEPF", formatMoney(epf));
+            setText("pSocso", formatMoney(socso));
+            setText("pSIP", formatMoney(sip));
+            setText("pOther", formatMoney(other));
+            setText("pDeduction", formatMoney(deduction));
+
+            // Update Net Salary
+            const netEl = document.getElementById("pNet");
+            netEl.textContent = `RM ${formatMoney(net)}`;
+            if (net < 0) {
+                netEl.classList.remove("text-gold-400");
+                netEl.classList.add("text-rose-400");
+            } else {
+                netEl.classList.remove("text-rose-400");
+                netEl.classList.add("text-gold-400");
+            }
+
+            // Update Notes
+            setText("pNotes", getVal("notes").trim() || "Tiada catatan.");
+
+            saveData();
+
+            if (notify) {
+                showToast("Pratonton penyata gaji telah dikemas kini.", "success");
+            }
+        }
+
+        // Estimate statutory employee contributions (Malaysian standard rates)
+        function autoCalculateStatutory() {
+            const basic = getAmount("basic");
+            const allowance = getAmount("allowance");
+            const wages = basic + allowance;
+
+            if (wages <= 0) {
+                showToast("Sila masukkan Gaji Pokok terlebih dahulu.", "error");
+                return;
+            }
+
+            // Standard Employee EPF (11%, rounded up to nearest ringgit)
+            const estEpf = Math.ceil(wages * 0.11);
+            // Approximate Employee SOCSO (~0.5%, capped at RM29.75 for wages > RM6000)
+            const estSocso = Math.min(29.75, Number((wages * 0.005).toFixed(2)));
+            // Approximate Employee EIS/SIP (~0.2%, capped at RM11.90 for wages > RM6000)
+            const estSip = Math.min(11.90, Number((wages * 0.002).toFixed(2)));
+
+            document.getElementById("epf").value = estEpf.toFixed(2);
+            document.getElementById("socso").value = estSocso.toFixed(2);
+            document.getElementById("sip").value = estSip.toFixed(2);
+
+            generateSlip();
+            showToast("Anggaran KWSP (11%), PERKESO & SIP telah dikira.", "info");
+        }
+
+        // Fill realistic sample data for quick testing
+        function fillSampleData() {
+            const sample = {
+                employee: "Muhammad Amirul Hakim bin Roslan",
+                ic: "960814-10-5421",
+                staffNo: "DJF-014",
+                position: "Penyelia Operasi & Logistik",
+                joinDate: "2024-03-01",
+                month: "November",
+                year: "2026",
+                basic: "2800.00",
+                allowance: "350.00",
+                ot: "240.00",
+                bonus: "0.00",
+                epf: "347.00",
+                socso: "15.75",
+                sip: "6.30",
+                other: "0.00",
+                payDate: "2026-11-28",
+                payMethod: "Pindahan Bank (Online Transfer)",
+                notes: "Gaji bulan November 2026 dikreditkan ke akaun Maybank."
+            };
+
+            Object.entries(sample).forEach(([id, val]) => {
+                const el = document.getElementById(id);
+                if (el) el.value = val;
+            });
+
+            generateSlip();
+            showToast("Contoh data pekerja telah dimasukkan.", "success");
+        }
+
+        // Save form state to localStorage
+        function saveData() {
+            try {
+                const data = {};
+                fields.forEach(id => data[id] = getVal(id));
+                localStorage.setItem("djoipayslip_v2", JSON.stringify(data));
+            } catch (e) {
+                console.warn("LocalStorage tidak tersedia:", e);
+            }
+        }
+
+        // Load saved form state & staff directory from localStorage
+        function loadData() {
+            try {
+                const savedList = localStorage.getItem("djoipayslip_staff_list");
+                if (savedList) {
+                    staffList = JSON.parse(savedList) || [];
+                }
+                renderStaffList();
+
+                const saved = localStorage.getItem("djoipayslip_v2");
+                if (!saved) return;
+                const data = JSON.parse(saved);
+                fields.forEach(id => {
+                    if (data[id] !== undefined && document.getElementById(id)) {
+                        document.getElementById(id).value = data[id];
+                    }
+                });
+            } catch (e) {
+                console.error("Gagal membaca data simpanan:", e);
+            }
+        }
+
+        // Save or update current form into the Staff Directory
+        function saveCurrentToStaffList() {
+            const empName = getVal("employee").trim();
+            if (!empName) {
+                showToast("Sila masukkan Nama Pekerja terlebih dahulu.", "error");
+                document.getElementById("employee").focus();
+                return;
+            }
+
+            const staffData = { id: activeStaffId || Date.now().toString() };
+            fields.forEach(id => staffData[id] = getVal(id));
+
+            const existingIndex = staffList.findIndex(s => s.id === staffData.id);
+            if (existingIndex >= 0) {
+                staffList[existingIndex] = staffData;
+                showToast(`Profil "${empName}" telah dikemas kini.`, "success");
+            } else {
+                staffList.push(staffData);
+                activeStaffId = staffData.id;
+                showToast(`"${empName}" berjaya disimpan ke senarai pekerja.`, "success");
+            }
+
+            localStorage.setItem("djoipayslip_staff_list", JSON.stringify(staffList));
+            renderStaffList();
+        }
+
+        // Load a selected staff profile into the form and preview
+        function selectStaff(id) {
+            const staff = staffList.find(s => s.id === id);
+            if (!staff) return;
+
+            activeStaffId = staff.id;
+            const currentMonth = getVal("month");
+            const currentYear = getVal("year");
+            const currentPayDate = getVal("payDate");
+
+            fields.forEach(fieldId => {
+                const el = document.getElementById(fieldId);
+                if (el && staff[fieldId] !== undefined) {
+                    el.value = staff[fieldId];
+                }
+            });
+
+            // Keep active payroll period if user already set it
+            if (currentMonth) document.getElementById("month").value = currentMonth;
+            if (currentYear) document.getElementById("year").value = currentYear;
+            if (currentPayDate) document.getElementById("payDate").value = currentPayDate;
+
+            generateSlip(false);
+            renderStaffList();
+        }
+
+        // Delete a staff profile from directory
+        function deleteStaff(event, id) {
+            event.stopPropagation();
+            const target = staffList.find(s => s.id === id);
+            staffList = staffList.filter(s => s.id !== id);
+            if (activeStaffId === id) activeStaffId = null;
+
+            localStorage.setItem("djoipayslip_staff_list", JSON.stringify(staffList));
+            renderStaffList();
+            if (target) {
+                showToast(`Profil "${target.employee}" telah dipadam.`, "info");
+            }
+        }
+
+        // Prepare blank form for adding a new employee while preserving Month/Year
+        function prepareNewStaff() {
+            const currentMonth = getVal("month");
+            const currentYear = getVal("year");
+            const currentPayDate = getVal("payDate");
+
+            activeStaffId = null;
+            document.getElementById("salaryForm").reset();
+
+            document.getElementById("month").value = currentMonth;
+            document.getElementById("year").value = currentYear;
+            if (currentPayDate) document.getElementById("payDate").value = currentPayDate;
+
+            generateSlip(false);
+            renderStaffList();
+            document.getElementById("employee").focus();
+            showToast("Borang sedia untuk diisi pekerja baru.", "info");
+        }
+
+        // Render horizontal list of saved staff profiles
+        function renderStaffList() {
+            const container = document.getElementById("staffListContainer");
+            const countEl = document.getElementById("staffCount");
+            const dropdown = document.getElementById("staffDropdown");
+            if (!container || !countEl) return;
+
+            countEl.textContent = staffList.length;
+
+            if (dropdown) {
+                dropdown.innerHTML = `<option value="">-- Pilih Pekerja (${staffList.length}) --</option>` +
+                    staffList.map(staff => {
+                        const selected = staff.id === activeStaffId ? "selected" : "";
+                        const label = `${staff.staffNo ? staff.staffNo + " - " : ""}${staff.employee}`;
+                        return `<option value="${staff.id}" ${selected}>${label}</option>`;
+                    }).join("");
+            }
+
+            if (staffList.length === 0) {
+                container.innerHTML = `<span class="text-xs text-slate-400 italic py-1">Tiada pekerja disimpan lagi. Isi maklumat di bawah dan klik "Simpan Ke Senarai".</span>`;
+                return;
+            }
+
+            container.innerHTML = staffList.map(staff => {
+                const isActive = staff.id === activeStaffId;
+                const activeClasses = isActive
+                    ? "bg-navy-900 text-white border-navy-900 shadow-sm"
+                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200";
+                const badgeClasses = isActive
+                    ? "bg-gold-500/20 text-gold-400"
+                    : "bg-slate-200 text-slate-600";
+
+                return `
+                    <div onclick="selectStaff('${staff.id}')" class="cursor-pointer shrink-0 flex items-center gap-2.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${activeClasses}">
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeClasses}">${staff.staffNo || "STAF"}</span>
+                        <span class="max-w-[140px] truncate">${staff.employee}</span>
+                        <button type="button" onclick="deleteStaff(event, '${staff.id}')" title="Padam Staf" class="ml-1 w-5 h-5 rounded-full hover:bg-rose-500 hover:text-white flex items-center justify-center text-[10px] opacity-70 hover:opacity-100 transition">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        // Open a clean printable summary table of all saved employees
+        function printStaffSummaryList() {
+            if (staffList.length === 0) {
+                showToast("Tiada senarai pekerja untuk dicetak. Sila simpan sekurang-kurangnya seorang pekerja dahulu.", "error");
+                return;
+            }
+
+            const company = getVal("companyName").trim() || "D JOI N FAMILI ENTERPRISE";
+            const month = (getVal("month") || "NOVEMBER").toUpperCase();
+            const year = getVal("year") || "2026";
+
+            let totalGross = 0;
+            let totalDeduction = 0;
+            let totalNet = 0;
+
+            const rows = staffList.map((s, idx) => {
+                const basic = Math.max(0, Number(s.basic) || 0);
+                const allowance = Math.max(0, Number(s.allowance) || 0);
+                const ot = Math.max(0, Number(s.ot) || 0);
+                const bonus = Math.max(0, Number(s.bonus) || 0);
+                const epf = Math.max(0, Number(s.epf) || 0);
+                const socso = Math.max(0, Number(s.socso) || 0);
+                const sip = Math.max(0, Number(s.sip) || 0);
+                const other = Math.max(0, Number(s.other) || 0);
+
+                const gross = basic + allowance + ot + bonus;
+                const deduction = epf + socso + sip + other;
+                const net = gross - deduction;
+
+                totalGross += gross;
+                totalDeduction += deduction;
+                totalNet += net;
+
+                return `
+                    <tr>
+                        <td style="text-align:center;">${idx + 1}</td>
+                        <td>${s.staffNo || "-"}</td>
+                        <td><strong>${s.employee || "-"}</strong></td>
+                        <td>${s.ic || "-"}</td>
+                        <td>${s.position || "-"}</td>
+                        <td style="text-align:right;">${formatMoney(gross)}</td>
+                        <td style="text-align:right;">${formatMoney(deduction)}</td>
+                        <td style="text-align:right;"><strong>${formatMoney(net)}</strong></td>
+                        <td style="width:110px;"></td>
+                    </tr>
+                `;
+            }).join("");
+
+            const printWin = window.open("", "_blank", "width=1000,height=700");
+            if (!printWin) {
+                showToast("Pop-up disekat oleh pelayar. Sila benarkan pop-up untuk mencetak.", "error");
+                return;
+            }
+
+            printWin.document.write(`
+                <!DOCTYPE html>
+                <html lang="ms">
+                <head>
+                    <meta charset="UTF-8">
+                    <title>Senarai Pekerja & Gaji - ${company}</title>
+                    <style>
+                        body { font-family: Arial, sans-serif; color: #0f172a; padding: 24px; }
+                        .header { border-bottom: 3px solid #172554; padding-bottom: 12px; margin-bottom: 20px; }
+                        .header h1 { margin: 0; font-size: 20px; color: #172554; }
+                        .header p { margin: 4px 0 0; font-size: 13px; color: #475569; }
+                        table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+                        th, td { border: 1px solid #cbd5e1; padding: 8px; }
+                        th { background: #172554; color: #fff; text-align: left; }
+                        tfoot td { background: #f1f5f9; font-weight: bold; }
+                        .footer { margin-top: 40px; display: flex; justify-content: space-between; font-size: 12px; }
+                        .sign-box { width: 220px; text-align: center; }
+                        .sign-line { border-top: 1px solid #475569; margin-top: 45px; padding-top: 6px; }
+                        @media print {
+                            .no-print { display: none; }
+                            body { padding: 0; }
+                        }
+                    </style>
+                </head>
+                <body>
+                    <div class="no-print" style="margin-bottom:16px; text-align:right;">
+                        <button onclick="window.print()" style="background:#172554;color:#fff;border:none;padding:10px 18px;border-radius:6px;font-weight:bold;cursor:pointer;">Cetak / Simpan PDF</button>
+                    </div>
+                    <div class="header">
+                        <h1>${company.toUpperCase()}</h1>
+                        <p>SENARAI PEKERJA & RINGKASAN GAJI • TEMPOH: <strong>${month} ${year}</strong> • JUMLAH STAF: <strong>${staffList.length}</strong></p>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="text-align:center;width:36px;">Bil</th>
+                                <th>No. Staf</th>
+                                <th>Nama Pekerja</th>
+                                <th>No. KP</th>
+                                <th>Jawatan</th>
+                                <th style="text-align:right;">Kasar (RM)</th>
+                                <th style="text-align:right;">Potongan (RM)</th>
+                                <th style="text-align:right;">Bersih (RM)</th>
+                                <th style="text-align:center;">Tandatangan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rows}
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td colspan="5" style="text-align:right;">JUMLAH KESELURUHAN</td>
+                                <td style="text-align:right;">${formatMoney(totalGross)}</td>
+                                <td style="text-align:right;">${formatMoney(totalDeduction)}</td>
+                                <td style="text-align:right;">${formatMoney(totalNet)}</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                    <div class="footer">
+                        <div class="sign-box">
+                            <div class="sign-line">Disediakan Oleh</div>
+                        </div>
+                        <div class="sign-box">
+                            <div class="sign-line">Disahkan Oleh Majikan</div>
+                        </div>
+                    </div>
+                </body>
+                </html>
+            `);
+            printWin.document.close();
+        }
+
+        // Batch generate and download all saved staff payslips in a single ZIP file
+        async function downloadAllPayslipsZip() {
+            if (staffList.length === 0) {
+                showToast("Tiada senarai pekerja untuk dimuat turun. Sila simpan sekurang-kurangnya seorang pekerja dahulu.", "error");
+                return;
+            }
+
+            if (typeof html2canvas === "undefined" || typeof JSZip === "undefined") {
+                showToast("Library ZIP/PNG gagal dimuat. Sila semak sambungan internet.", "error");
+                return;
+            }
+
+            const btn = document.getElementById("btnDownloadAllZip");
+            const originalHTML = btn.innerHTML;
+            btn.disabled = true;
+
+            // Backup current form state
+            const backupData = {};
+            fields.forEach(id => backupData[id] = getVal(id));
+            const backupActiveId = activeStaffId;
+
+            try {
+                const zip = new JSZip();
+                const slipElement = document.getElementById("payslip");
+                const month = getVal("month") || "Bulan";
+                const year = getVal("year") || "2026";
+                const payDate = getVal("payDate");
+
+                for (let i = 0; i < staffList.length; i++) {
+                    const staff = staffList[i];
+                    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> MENJANA (${i + 1}/${staffList.length})...`;
+
+                    // Populate slip with this staff's data
+                    fields.forEach(fieldId => {
+                        const el = document.getElementById(fieldId);
+                        if (el && staff[fieldId] !== undefined) {
+                            el.value = staff[fieldId];
+                        }
+                    });
+                    // Apply current active month/year/payDate to all batch payslips
+                    document.getElementById("month").value = month;
+                    document.getElementById("year").value = year;
+                    if (payDate) document.getElementById("payDate").value = payDate;
+
+                    generateSlip(false);
+
+                    // Wait briefly for DOM paint
+                    await new Promise(r => setTimeout(r, 80));
+
+                    const canvas = await html2canvas(slipElement, {
+                        scale: 2.5,
+                        backgroundColor: "#ffffff",
+                        useCORS: true,
+                        logging: false
+                    });
+
+                    const dataUrl = canvas.toDataURL("image/png");
+                    const base64Data = dataUrl.split(",")[1];
+                    const cleanName = (staff.employee || `Pekerja_${i + 1}`).trim().replace(/[^a-z0-9]/gi, "_");
+                    const fileNo = staff.staffNo ? `${staff.staffNo.replace(/[^a-z0-9]/gi, "_")}_` : "";
+
+                    zip.file(`Payslip_${fileNo}${cleanName}_${month}_${year}.png`, base64Data, { base64: true });
+                }
+
+                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> MEMAMPAT ZIP...`;
+                const zipBlob = await zip.generateAsync({ type: "blob" });
+
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(zipBlob);
+                link.download = `Payslip_DJF_${month}_${year}_(${staffList.length}_Pekerja).zip`;
+                link.click();
+
+                showToast(`Berjaya menjana ${staffList.length} penyata gaji dalam fail ZIP!`, "success");
+            } catch (err) {
+                console.error(err);
+                showToast("Berlaku ralat semasa menjana fail ZIP.", "error");
+            } finally {
+                // Restore previous form state
+                fields.forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el && backupData[id] !== undefined) el.value = backupData[id];
+                });
+                activeStaffId = backupActiveId;
+                generateSlip(false);
+                renderStaffList();
+
+                btn.disabled = false;
+                btn.innerHTML = originalHTML;
+            }
+        }
+
+        // Modal controls for Reset confirmation
+        function openResetModal() {
+            const modal = document.getElementById("resetModal");
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+        }
+
+        function closeResetModal() {
+            const modal = document.getElementById("resetModal");
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+
+        function confirmReset() {
+            document.getElementById("salaryForm").reset();
+            localStorage.removeItem("djoipayslip_v2");
+            generateSlip();
+            closeResetModal();
+            showToast("Borang penyata gaji telah diset semula.", "info");
+        }
+
+        // Export Payslip element as high-resolution PNG
+        async function downloadPNG() {
+            generateSlip();
+
+            const button = document.getElementById("btnDownloadPng");
+            const originalHTML = button.innerHTML;
+
+            if (typeof html2canvas === "undefined") {
+                showToast("Library PNG gagal dimuat. Sila semak sambungan internet.", "error");
+                return;
+            }
+
+            button.disabled = true;
+            button.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-gold-400"></i> MENJANA PNG...`;
+
+            try {
+                const slipElement = document.getElementById("payslip");
+                const canvas = await html2canvas(slipElement, {
+                    scale: 3,
+                    backgroundColor: "#ffffff",
+                    useCORS: true,
+                    logging: false
+                });
+
+                const link = document.createElement("a");
+                const employeeName = getVal("employee")
+                    .trim()
+                    .replace(/[^a-z0-9]/gi, "_") || "Pekerja";
+                const month = getVal("month") || "Bulan";
+                const year = getVal("year") || "2026";
+
+                link.download = `Payslip_${employeeName}_${month}_${year}.png`;
+                link.href = canvas.toDataURL("image/png");
+                link.click();
+
+                showToast("Fail PNG penyata gaji berjaya dimuat turun!", "success");
+            } catch (error) {
+                console.error(error);
+                showToast("Gagal menjana gambar PNG. Sila cuba lagi.", "error");
+            } finally {
+                button.disabled = false;
+                button.innerHTML = originalHTML;
+            }
+        }
+
+        // Bind real-time listeners to all inputs
+        fields.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener("input", () => generateSlip(false));
+                el.addEventListener("change", () => generateSlip(false));
+            }
+        });
+
+        // Initialize on load
+        window.addEventListener("DOMContentLoaded", () => {
+            loadData();
+            generateSlip(false);
+            initSignaturePad();
+            loadEmployerAssets();
+            loadCompanyLogo();
+        });
+
+        // --- FUNGSI TUKAR LOGO SYARIKAT ---
+        function handleLogoUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const dataUrl = e.target.result;
+                applyCompanyLogo(dataUrl);
+                try {
+                    localStorage.setItem("djf_companyLogo", dataUrl);
+                } catch (err) {
+                    console.warn("Logo terlalu besar untuk disimpan dalam localStorage:", err);
+                }
+                showToast("Logo syarikat berjaya dikemas kini.", "success");
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function applyCompanyLogo(dataUrl) {
+            const headerImg = document.getElementById("headerLogoImg");
+            const headerTxt = document.getElementById("headerLogoText");
+            const slipImg = document.getElementById("pLogoImg");
+            const slipTxt = document.getElementById("pLogoText");
+            const btnRemove = document.getElementById("btnRemoveLogo");
+
+            if (dataUrl) {
+                if (headerImg) { headerImg.src = dataUrl; headerImg.classList.remove("hidden"); }
+                if (headerTxt) headerTxt.classList.add("hidden");
+                if (slipImg) { slipImg.src = dataUrl; slipImg.classList.remove("hidden"); }
+                if (slipTxt) slipTxt.classList.add("hidden");
+                if (btnRemove) btnRemove.classList.remove("hidden");
+            } else {
+                if (headerImg) { headerImg.src = ""; headerImg.classList.add("hidden"); }
+                if (headerTxt) headerTxt.classList.remove("hidden");
+                if (slipImg) { slipImg.src = ""; slipImg.classList.add("hidden"); }
+                if (slipTxt) slipTxt.classList.remove("hidden");
+                if (btnRemove) btnRemove.classList.add("hidden");
+            }
+        }
+
+        function loadCompanyLogo() {
+            const saved = localStorage.getItem("djf_companyLogo");
+            if (saved) applyCompanyLogo(saved);
+        }
+
+        function removeCompanyLogo() {
+            localStorage.removeItem("djf_companyLogo");
+            const input = document.getElementById("companyLogoInput");
+            if (input) input.value = "";
+            applyCompanyLogo(null);
+            showToast("Logo imej dibuang. Kembali kepada singkatan teks.", "info");
+        }
+
+        // --- FUNGSI TANDATANGAN PEKERJA (CANVAS) ---
+        function initSignaturePad() {
+            const canvas = document.getElementById("employeeSignCanvas");
+            if (!canvas) return;
+            const ctx = canvas.getContext("2d");
+            let drawing = false;
+
+            ctx.strokeStyle = "#0f172a";
+            ctx.lineWidth = 2;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+
+            function getPos(e) {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return {
+                    x: (clientX - rect.left) * (canvas.width / rect.width),
+                    y: (clientY - rect.top) * (canvas.height / rect.height)
+                };
+            }
+
+            function startDraw(e) {
+                drawing = true;
+                const pos = getPos(e);
+                ctx.beginPath();
+                ctx.moveTo(pos.x, pos.y);
+                e.preventDefault();
+            }
+
+            function moveDraw(e) {
+                if (!drawing) return;
+                const pos = getPos(e);
+                ctx.lineTo(pos.x, pos.y);
+                ctx.stroke();
+                e.preventDefault();
+            }
+
+            function stopDraw() {
+                drawing = false;
+                ctx.beginPath();
+            }
+
+            canvas.addEventListener("mousedown", startDraw);
+            canvas.addEventListener("mousemove", moveDraw);
+            window.addEventListener("mouseup", stopDraw);
+
+            canvas.addEventListener("touchstart", startDraw, { passive: false });
+            canvas.addEventListener("touchmove", moveDraw, { passive: false });
+            window.addEventListener("touchend", stopDraw);
+        }
+
+        function clearEmployeeSignature() {
+            const canvas = document.getElementById("employeeSignCanvas");
+            if (!canvas) return;
+            const ctx = canvas.getContext("2d");
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // --- FUNGSI MUAT NAIK COP SYARIKAT & TANDATANGAN MAJIKAN ---
+        function handleStampUpload(event, targetImgId) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const dataUrl = e.target.result;
+                const img = document.getElementById(targetImgId);
+                if (img) {
+                    img.src = dataUrl;
+                    img.classList.remove("hidden");
+                }
+                try {
+                    localStorage.setItem("djf_" + targetImgId, dataUrl);
+                } catch (err) {
+                    console.warn("Imej terlalu besar untuk disimpan dalam localStorage:", err);
+                }
+                updateEmployerControlsVisibility();
+                showToast("Imej berjaya dimuat naik ke penyata gaji.", "success");
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function loadEmployerAssets() {
+            ["companyStampImg", "employerSignImg"].forEach(id => {
+                const saved = localStorage.getItem("djf_" + id);
+                if (saved) {
+                    const img = document.getElementById(id);
+                    if (img) {
+                        img.src = saved;
+                        img.classList.remove("hidden");
+                    }
+                }
+            });
+            updateEmployerControlsVisibility();
+        }
+
+        function clearEmployerAssets() {
+            ["companyStampImg", "employerSignImg"].forEach(id => {
+                const img = document.getElementById(id);
+                if (img) {
+                    img.src = "";
+                    img.classList.add("hidden");
+                }
+                localStorage.removeItem("djf_" + id);
+            });
+            document.getElementById("companyStampInput").value = "";
+            document.getElementById("employerSignInput").value = "";
+            updateEmployerControlsVisibility();
+            showToast("Cop syarikat & tandatangan majikan telah dibuang.", "info");
+        }
+
+        function updateEmployerControlsVisibility() {
+            const hasStamp = !document.getElementById("companyStampImg").classList.contains("hidden");
+            const hasSign = !document.getElementById("employerSignImg").classList.contains("hidden");
+            const controls = document.getElementById("employerControls");
+            const btnClear = document.getElementById("btnClearEmployer");
+
+            if (hasStamp || hasSign) {
+                btnClear.classList.remove("hidden");
+                controls.classList.remove("opacity-100");
+                controls.classList.add("opacity-0");
+            } else {
+                btnClear.classList.add("hidden");
+                controls.classList.add("opacity-100");
+                controls.classList.remove("opacity-0");
+            }
+        }
+    </script>
+</body>
+</html>
