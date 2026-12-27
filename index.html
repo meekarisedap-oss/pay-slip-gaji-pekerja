@@ -212,8 +212,8 @@
                     <h2 class="text-base sm:text-lg font-bold text-navy-900 flex items-center gap-2">
                         <i class="fa-solid fa-file-pen text-blue-600"></i> Maklumat Penyata Gaji
                     </h2>
-                    <span id="saveStatus" class="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
-                        <i class="fa-solid fa-cloud-check"></i> Auto-simpan
+                    <span id="saveStatus" class="text-[11px] text-slate-500 font-medium flex items-center gap-1">
+                        <i class="fa-solid fa-circle-notch fa-spin"></i> Menyambung Firebase...
                     </span>
                 </div>
 
@@ -1543,6 +1543,189 @@
                 controls.classList.remove("opacity-0");
             }
         }
+    </script>
+
+    <!-- INTEGRASI FIREBASE FIRESTORE (slip-gaji-staf) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyAIzKM3vBpPwfO-FaetPLZsFhSq2e-b-6Q",
+            authDomain: "slip-gaji-staf.firebaseapp.com",
+            projectId: "slip-gaji-staf",
+            storageBucket: "slip-gaji-staf.firebasestorage.app",
+            messagingSenderId: "454054462647",
+            appId: "1:454054462647:web:2a4ec81635e745781cf932"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const staffCollectionRef = collection(db, "artifacts", "slip-gaji-staf", "public", "data", "staffList");
+
+        // Helper to persist staffList to localStorage as fallback
+        function persistStaffLocal() {
+            try {
+                localStorage.setItem("djoipayslip_staff_list", JSON.stringify(staffList));
+            } catch (e) {
+                console.warn("Gagal simpan senarai pekerja ke localStorage:", e);
+            }
+        }
+
+        // Helper to load staffList from localStorage as fallback
+        function loadStaffLocal() {
+            try {
+                const savedList = localStorage.getItem("djoipayslip_staff_list");
+                if (savedList) {
+                    staffList = JSON.parse(savedList) || [];
+                    renderStaffList();
+                }
+            } catch (e) {
+                console.warn("Gagal baca senarai pekerja dari localStorage:", e);
+            }
+        }
+
+        let firestorePermissionDenied = false;
+        let firestoreToastShown = false;
+
+        // Mulakan autentikasi & segerak data secara masa nyata (real-time)
+        async function initFirebaseSync() {
+            const statusEl = document.getElementById("saveStatus");
+            if (statusEl) {
+                statusEl.className = "text-[11px] text-slate-500 font-medium flex items-center gap-1";
+                statusEl.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Menyambung Firebase...`;
+            }
+
+            try {
+                try {
+                    await signInAnonymously(auth);
+                } catch (authErr) {
+                    console.warn("Firebase Auth belum diaktifkan, teruskan dengan sambungan Firestore:", authErr.code);
+                }
+
+                onSnapshot(staffCollectionRef, (snapshot) => {
+                    firestorePermissionDenied = false;
+                    const cloudStaff = [];
+                    snapshot.forEach((docSnap) => {
+                        cloudStaff.push({ id: docSnap.id, ...docSnap.data() });
+                    });
+                    // Susun ikut nama pekerja
+                    cloudStaff.sort((a, b) => (a.employee || "").localeCompare(b.employee || ""));
+                    staffList = cloudStaff;
+                    persistStaffLocal();
+                    renderStaffList();
+
+                    if (statusEl) {
+                        statusEl.className = "text-[11px] text-emerald-600 font-semibold flex items-center gap-1";
+                        statusEl.innerHTML = `<i class="fa-solid fa-cloud-check"></i> Disambung ke Firebase`;
+                    }
+                }, (error) => {
+                    const isPermissionError = error && (error.code === "permission-denied" || /insufficient permissions/i.test(error.message || ""));
+                    if (isPermissionError) {
+                        console.warn("Firestore rules menolak akses baca (Mod Tempatan aktif):", error.code || error.message);
+                    } else {
+                        console.error("Ralat membaca Firestore:", error);
+                    }
+                    firestorePermissionDenied = true;
+                    loadStaffLocal();
+
+                    if (statusEl) {
+                        statusEl.className = "text-[11px] text-amber-600 font-medium flex items-center gap-1";
+                        statusEl.innerHTML = `<i class="fa-solid fa-hard-drive"></i> Mod Tempatan (Kebenaran Ditolak)`;
+                    }
+                    if (!firestoreToastShown) {
+                        firestoreToastShown = true;
+                        showToast("Firestore ditolak (permissions). Menggunakan storan tempatan sementara.", "info");
+                    }
+                });
+            } catch (err) {
+                console.error("Ralat sambungan Firebase:", err);
+                firestorePermissionDenied = true;
+                loadStaffLocal();
+                if (statusEl) {
+                    statusEl.className = "text-[11px] text-amber-600 font-medium flex items-center gap-1";
+                    statusEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> Mod Tempatan`;
+                }
+            }
+        }
+
+        // Gantikan fungsi simpan supaya terus menyimpan ke Firestore (dengan fallback tempatan)
+        window.saveCurrentToStaffList = async function() {
+            const empName = getVal("employee").trim();
+            if (!empName) {
+                showToast("Sila masukkan Nama Pekerja terlebih dahulu.", "error");
+                document.getElementById("employee").focus();
+                return;
+            }
+
+            const staffId = activeStaffId || Date.now().toString();
+            const staffData = { id: staffId };
+            fields.forEach(id => staffData[id] = getVal(id));
+
+            if (firestorePermissionDenied) {
+                const idx = staffList.findIndex(s => s.id === staffId);
+                if (idx >= 0) staffList[idx] = staffData;
+                else staffList.push(staffData);
+                activeStaffId = staffId;
+                persistStaffLocal();
+                renderStaffList();
+                showToast(`"${empName}" disimpan secara tempatan (Firestore Rules belum dibuka).`, "info");
+                return;
+            }
+
+            try {
+                await setDoc(doc(staffCollectionRef, staffId), staffData);
+                activeStaffId = staffId;
+                showToast(`"${empName}" berjaya disimpan ke Firebase!`, "success");
+            } catch (err) {
+                console.error("Gagal simpan ke Firebase:", err);
+                firestorePermissionDenied = true;
+                const idx = staffList.findIndex(s => s.id === staffId);
+                if (idx >= 0) staffList[idx] = staffData;
+                else staffList.push(staffData);
+                activeStaffId = staffId;
+                persistStaffLocal();
+                renderStaffList();
+                showToast(`Disimpan secara tempatan. Semak Firestore Rules untuk sync awan.`, "info");
+            }
+        };
+
+        // Gantikan fungsi padam supaya turut memadam dari Firestore (dengan fallback tempatan)
+        window.deleteStaff = async function(event, id) {
+            event.stopPropagation();
+            const target = staffList.find(s => s.id === id);
+
+            if (firestorePermissionDenied) {
+                staffList = staffList.filter(s => s.id !== id);
+                if (activeStaffId === id) activeStaffId = null;
+                persistStaffLocal();
+                renderStaffList();
+                if (target) {
+                    showToast(`Profil "${target.employee}" dipadam dari storan tempatan.`, "info");
+                }
+                return;
+            }
+
+            try {
+                await deleteDoc(doc(staffCollectionRef, id));
+                if (activeStaffId === id) activeStaffId = null;
+                if (target) {
+                    showToast(`Profil "${target.employee}" telah dipadam dari Firebase.`, "info");
+                }
+            } catch (err) {
+                console.error("Gagal padam dari Firebase:", err);
+                firestorePermissionDenied = true;
+                staffList = staffList.filter(s => s.id !== id);
+                if (activeStaffId === id) activeStaffId = null;
+                persistStaffLocal();
+                renderStaffList();
+                showToast("Dipadam secara tempatan. Semak Firestore Rules.", "info");
+            }
+        };
+
+        initFirebaseSync();
     </script>
 </body>
 </html>
